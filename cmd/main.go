@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	httpport "github.com/firminochangani/raft-lab/internal/ports/http"
+	"github.com/urfave/cli/v3"
+	"golang.org/x/sync/errgroup"
+)
+
+func main() {
+	cmd := &cli.Command{
+		Name:        "kv",
+		Description: "Distributed key-value store backed by Raft",
+		Commands: []*cli.Command{
+			serverCmd(),
+		},
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	if err := cmd.Run(ctx, os.Args); err != nil {
+		panic(err)
+	}
+}
+
+func serverCmd() *cli.Command {
+	return &cli.Command{
+		Name:   "server",
+		Action: runServer,
+		Flags: []cli.Flag{
+			&cli.IntFlag{
+				Name:  "port",
+				Value: 8080,
+				Usage: "Server port",
+			},
+			&cli.IntFlag{
+				Name:  "termination-deadline",
+				Value: 5,
+				Usage: "Deadline in seconds until the server is forcefully shutdown",
+			},
+			&cli.StringFlag{
+				Name:  "node-name",
+				Value: "node-1",
+				Usage: "The node name",
+			},
+		},
+	}
+}
+
+func runServer(ctx context.Context, c *cli.Command) error {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	httpServer := httpport.New(httpport.Config{
+		Port:    c.Int("port"),
+		Context: ctx,
+	})
+
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		logger.Info("kv: the server is running")
+		return httpServer.Run()
+	})
+
+	g.Go(func() error {
+		<-ctx.Done()
+
+		tctx, cancel := context.WithTimeout(ctx, time.Duration(c.Int("termiantion-deadline"))*time.Second)
+		defer cancel()
+
+		err := httpServer.Stop(tctx)
+		if err != nil {
+			return err
+		}
+
+		logger.Info("kv: server shutdown gracefully")
+
+		return nil
+	})
+
+	return g.Wait()
+}
