@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/firminochangani/raft-lab/internal/app"
 	httpport "github.com/firminochangani/raft-lab/internal/ports/http"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
@@ -50,15 +51,44 @@ func serverCmd() *cli.Command {
 				Value: "node-1",
 				Usage: "The node name",
 			},
+			&cli.StringFlag{
+				Name:  "raft-dir",
+				Value: "/tmp/kv",
+				Usage: "Raft directory",
+			},
+			&cli.StringFlag{
+				Name:  "raft-bind",
+				Value: "localhost:9090",
+				Usage: "Raft bind",
+			},
+			&cli.BoolFlag{
+				Name:  "cluster-mode",
+				Value: false,
+				Usage: "Cluster mode",
+			},
 		},
 	}
 }
 
 func runServer(ctx context.Context, c *cli.Command) error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
+	store, err := app.New(app.Config{
+		ServerID:    c.String("node-name"),
+		RaftDir:     c.String("raft-dir"),
+		RaftBind:    c.String("raft-bind"),
+		MaxPool:     3,
+		ClusterMode: c.Bool("cluster-mode"),
+		Timeout:     time.Second * 15,
+	})
+	if err != nil {
+		return err
+	}
+
 	httpServer := httpport.New(httpport.Config{
 		Port:    c.Int("port"),
 		Context: ctx,
+		Store:   store,
 	})
 
 	g, ctx := errgroup.WithContext(ctx)

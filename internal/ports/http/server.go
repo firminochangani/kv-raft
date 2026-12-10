@@ -15,9 +15,15 @@ type server struct {
 	httpServer *http.Server
 }
 
+type Store interface {
+	Get(ctx context.Context, key string) ([]byte, error)
+	Set(ctx context.Context, key string, value []byte) error
+}
+
 type Config struct {
 	Port    int
 	Context context.Context
+	Store   Store
 }
 
 func New(c Config) *server {
