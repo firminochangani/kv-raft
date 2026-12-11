@@ -8,8 +8,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/firminochangani/raft-lab/internal/app"
-	httpport "github.com/firminochangani/raft-lab/internal/ports/http"
+	"github.com/firminochangani/kv-raft/internal/app"
+	httpport "github.com/firminochangani/kv-raft/internal/ports/http"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 )

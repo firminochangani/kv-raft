@@ -16,7 +16,7 @@ import (
 	raftbolt "github.com/hashicorp/raft-boltdb/v2"
 	"go.etcd.io/bbolt"
 
-	"github.com/firminochangani/raft-lab/internal/common/log"
+	"github.com/firminochangani/kv-raft/internal/common/log"
 )
 
 const (
