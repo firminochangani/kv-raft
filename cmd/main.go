@@ -66,20 +66,28 @@ func serverCmd() *cli.Command {
 				Value: false,
 				Usage: "Cluster mode",
 			},
+			&cli.StringFlag{
+				Name:  "log-level",
+				Value: "INFO",
+				Usage: "Cluster mode",
+			},
 		},
 	}
 }
 
 func runServer(ctx context.Context, c *cli.Command) error {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
 
-	store, err := app.New(app.Config{
+	store, err := app.NewStore(app.Config{
 		ServerID:    c.String("node-name"),
 		RaftDir:     c.String("raft-dir"),
 		RaftBind:    c.String("raft-bind"),
 		MaxPool:     3,
 		ClusterMode: c.Bool("cluster-mode"),
 		Timeout:     time.Second * 15,
+		Logger:      logger,
 	})
 	if err != nil {
 		return err

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+
 	"net"
 	"os"
 	"path/filepath"
@@ -12,6 +14,9 @@ import (
 
 	"github.com/hashicorp/raft"
 	raftbolt "github.com/hashicorp/raft-boltdb/v2"
+	"go.etcd.io/bbolt"
+
+	"github.com/firminochangani/raft-lab/internal/common/log"
 )
 
 const (
@@ -25,6 +30,7 @@ type Config struct {
 	MaxPool     int
 	ClusterMode bool
 	Timeout     time.Duration
+	Logger      *slog.Logger
 }
 
 type store struct {
@@ -35,9 +41,12 @@ type store struct {
 	raft *raft.Raft
 }
 
-func New(c Config) (*store, error) {
+func NewStore(c Config) (*store, error) {
 	raftboltStore, err := raftbolt.New(raftbolt.Options{
 		Path: filepath.Join(c.RaftDir, "kv.db"),
+		BoltOptions: &bbolt.Options{
+			Logger: log.NewBBoltLogger(c.Logger),
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: error creating bolt store at '%s': %w", c.RaftDir, err)
@@ -45,6 +54,7 @@ func New(c Config) (*store, error) {
 
 	config := raft.DefaultConfig()
 	config.LocalID = raft.ServerID(c.ServerID)
+	config.Logger = log.NewRaftLogger(c.Logger)
 
 	snapshots, err := raft.NewFileSnapshotStore(c.RaftDir, ratainSnapshotCount, os.Stderr)
 	if err != nil {
