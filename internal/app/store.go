@@ -24,7 +24,7 @@ const (
 )
 
 type Config struct {
-	ServerID    string
+	NodeID      string
 	RaftDir     string
 	RaftBind    string
 	MaxPool     int
@@ -38,7 +38,8 @@ type store struct {
 	data    map[string][]byte
 	timeout time.Duration
 
-	raft *raft.Raft
+	logger *slog.Logger
+	raft   *raft.Raft
 }
 
 func NewStore(c Config) (*store, error) {
@@ -53,7 +54,7 @@ func NewStore(c Config) (*store, error) {
 	}
 
 	config := raft.DefaultConfig()
-	config.LocalID = raft.ServerID(c.ServerID)
+	config.LocalID = raft.ServerID(c.NodeID)
 	config.Logger = log.NewRaftLogger(c.Logger)
 
 	snapshots, err := raft.NewFileSnapshotStore(c.RaftDir, ratainSnapshotCount, os.Stderr)
@@ -63,8 +64,10 @@ func NewStore(c Config) (*store, error) {
 
 	addr, err := net.ResolveTCPAddr("tcp", c.RaftBind)
 	if err != nil {
-		return nil, fmt.Errorf("store: error resolving tcp address: %w", err)
+		return nil, fmt.Errorf("store: error resolving tcp address '%s': %w", c.RaftBind, err)
 	}
+
+	c.Logger.Info("store: tcp address", "address", addr)
 
 	transport, err := raft.NewTCPTransport(c.RaftBind, addr, c.MaxPool, c.Timeout, os.Stderr)
 	if err != nil {
@@ -73,6 +76,7 @@ func NewStore(c Config) (*store, error) {
 
 	s := &store{
 		timeout: c.Timeout,
+		logger:  c.Logger,
 		mu:      &sync.RWMutex{},
 		data:    make(map[string][]byte),
 	}
@@ -87,7 +91,7 @@ func NewStore(c Config) (*store, error) {
 		s.raft.BootstrapCluster(raft.Configuration{
 			Servers: []raft.Server{
 				{
-					ID:      raft.ServerID(c.ServerID),
+					ID:      raft.ServerID(c.NodeID),
 					Address: transport.LocalAddr(),
 				},
 			},
@@ -124,4 +128,43 @@ func (s *store) Get(ctx context.Context, key string) ([]byte, error) {
 	}
 
 	return item, nil
+}
+
+// Join allows another node to the cluster
+func (s *store) Join(ctx context.Context, nodeID, nodeAddr string) error {
+	config := s.raft.GetConfiguration()
+	if config.Error() != nil {
+		return config.Error()
+	}
+
+	tcpAddr, err := net.ResolveTCPAddr("tcp", nodeAddr)
+	if err != nil {
+		return fmt.Errorf("store: error resolving tcp address '%s' while joining: %w", tcpAddr.String(), err)
+	}
+
+	addr := tcpAddr.String()
+
+	for _, server := range config.Configuration().Servers {
+		s.logger.Info("checking config", "server_id", server.ID, "server_addr", server.Address, "node_id", nodeID, "addr", raft.ServerAddress(addr))
+
+		if server.ID == raft.ServerID(nodeID) && server.Address == raft.ServerAddress(addr) {
+			s.logger.Info("node is already a member of cluster, ignoring join request", "node_id", nodeID, "addr", addr)
+			return nil
+		}
+
+		// Remove if a node with the same id or same address is found
+		if server.ID == raft.ServerID(nodeID) || server.Address == raft.ServerAddress(addr) {
+			if err := s.raft.RemoveServer(server.ID, 0, 0).Error(); err != nil {
+				return fmt.Errorf("store: error removing existing node '%s' with addr '%s': %w", nodeID, addr, err)
+			}
+		}
+	}
+
+	err = s.raft.AddVoter(raft.ServerID(nodeID), raft.ServerAddress(addr), 0, 0).Error()
+	if err != nil {
+		return fmt.Errorf("store: error joining node '%s' with addr '%s' into the cluster: %w", nodeID, addr, err)
+	}
+
+	s.logger.Info("node joined the cluster successfully", "node_id", nodeID, "addr", addr)
+	return nil
 }

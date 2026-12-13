@@ -18,25 +18,29 @@ type server struct {
 type Store interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 	Set(ctx context.Context, key string, value []byte) error
+	Join(ctx context.Context, nodeID string, addr string) error
 }
 
 type Config struct {
-	Port    int
+	Addr    string
 	Context context.Context
 	Store   Store
 }
 
 func New(c Config) *server {
 	router := echo.New()
-	h := handler{}
+	h := handler{
+		store: c.Store,
+	}
 
 	router.Use(middleware.RequestLogger())
 	router.Use(middleware.Recover())
 	router.GET("/items", h.getItems)
+	router.POST("/join", h.join)
 
 	return &server{
 		httpServer: &http.Server{
-			Addr:    fmt.Sprintf(":%d", c.Port),
+			Addr:    c.Addr,
 			Handler: router,
 			BaseContext: func(net.Listener) context.Context {
 				return c.Context
@@ -66,8 +70,30 @@ func (s *server) Stop(ctx context.Context) error {
 	return nil
 }
 
-type handler struct{}
+type handler struct {
+	store Store
+}
 
 func (h *handler) getItems(c *echo.Context) error {
+	return c.NoContent(http.StatusOK)
+}
+
+type JoinRequest struct {
+	NodeID   string `json:"node_id"`
+	Addr     string `json:"addr"`
+	RaftAddr string `json:"raft-addr"`
+}
+
+func (h *handler) join(c *echo.Context) error {
+	var body JoinRequest
+	if err := c.Bind(&body); err != nil {
+		return err
+	}
+
+	err := h.store.Join(c.Request().Context(), body.NodeID, body.Addr)
+	if err != nil {
+		return err
+	}
+
 	return c.NoContent(http.StatusOK)
 }
